@@ -10,6 +10,9 @@ export HOMEBREW_NO_ENV_HINTS=1
 
 MIN_DAYS="${BREW_COOLDOWN_DAYS:-3}"
 SKIP_LIST="${BREW_COOLDOWN_SKIP:-}"
+STATE_DIR="${BREW_COOLDOWN_STATE_DIR:-$HOME/Library/Application Support/brew-cooldown}"
+HISTORY="$STATE_DIR/history.jsonl"
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 DRY_RUN=0
 
 case "${1:-}" in
@@ -32,8 +35,27 @@ command -v gh >/dev/null 2>&1 || { echo "error: gh not found (brew install gh)" 
 gh auth token >/dev/null 2>&1 || { echo "error: gh is not logged in (run: gh auth login)" >&2; exit 2; }
 
 now=$(date +%s)
+items=""; vers_formula=""; vers_cask=""
 upgraded=""; waiting=""; unknown=""; skipped=""; failed=""; manual=""
 n_up=0; n_wait=0; n_unk=0; n_skip=0; n_fail=0; n_manual=0
+
+# 履歴用: "<name> (<旧>) <|!= <新>" 形式の brew outdated --verbose から "旧<TAB>新" を取り出す。
+# $1=formula|cask $2=name
+version_of() {
+  local src=$vers_formula
+  [ "$1" = cask ] && src=$vers_cask
+  printf '%s\n' "$src" | awk -v n="$2" '$1==n { s=$0; sub(/^[^(]*\(/,"",s); f=s; sub(/\).*/,"",f); print f "\t" $NF; exit }'
+}
+
+jesc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+# 履歴用: パッケージ1件の結果を items に追加する。$1=kind $2=name $3=status $4=detail
+rec() {
+  local v from to
+  v=$(version_of "$1" "$2"); from=${v%%$'\t'*}; to=${v#*$'\t'}
+  [ -n "$v" ] || { from=""; to=""; }
+  items="$items${items:+,}{\"kind\":\"$1\",\"name\":\"$(jesc "$2")\",\"status\":\"$3\",\"detail\":\"$(jesc "${4:-}")\",\"from\":\"$(jesc "$from")\",\"to\":\"$(jesc "$to")\"}"
+}
 
 # 判定の起点日: レシピに触れた最新コミットのうち、bottle 更新コミット
 # ("<name>: update <ver> bottle.") を除いたもの。bottle 更新は CI が機械的に
@@ -81,12 +103,12 @@ upgrade_one() {
   HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade "--$kind" "$name" </dev/null 2>&1 | tee "$tmp"
   rc=${PIPESTATUS[0]}
   if [ "$rc" -eq 0 ]; then
-    log "upgraded: $kind $name"; upgraded="$upgraded $name"; n_up=$((n_up+1))
+    log "upgraded: $kind $name"; upgraded="$upgraded $name"; n_up=$((n_up+1)); rec "$kind" "$name" upgraded ""
   elif [ "$kind" = cask ] && grep -qE 'sudo: a (password|terminal)' "$tmp"; then
     log "manual: cask $name needs sudo; run: brew upgrade --cask $name"
-    manual="$manual $name"; n_manual=$((n_manual+1))
+    manual="$manual $name"; n_manual=$((n_manual+1)); rec "$kind" "$name" manual "sudo required"
   else
-    log "error: upgrade failed: $kind $name"; failed="$failed $name"; n_fail=$((n_fail+1))
+    log "error: upgrade failed: $kind $name"; failed="$failed $name"; n_fail=$((n_fail+1)); rec "$kind" "$name" failed "rc=$rc"
   fi
   rm -f "$tmp"
 }
@@ -96,10 +118,10 @@ process() { # $1=formula|cask
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     case " $SKIP_LIST " in
-      *" $name "*) log "skip (excluded): $name"; skipped="$skipped $name"; n_skip=$((n_skip+1)); continue ;;
+      *" $name "*) log "skip (excluded): $name"; skipped="$skipped $name"; n_skip=$((n_skip+1)); rec "$kind" "$name" skipped excluded; continue ;;
     esac
     case "$name" in
-      */*) log "warn: skip third-party tap package (unsupported): $name"; skipped="$skipped $name"; n_skip=$((n_skip+1)); continue ;;
+      */*) log "warn: skip third-party tap package (unsupported): $name"; skipped="$skipped $name"; n_skip=$((n_skip+1)); rec "$kind" "$name" skipped third-party-tap; continue ;;
     esac
     verdict=$(judge "$kind" "$name")
     word=${verdict%% *}; rest=${verdict#"$word"}; rest=${rest# }
@@ -110,8 +132,8 @@ process() { # $1=formula|cask
         else
           upgrade_one "$kind" "$name"
         fi ;;
-      WAIT) log "waiting: $kind $name (${rest} more day(s))"; waiting="$waiting $name(${rest}d)"; n_wait=$((n_wait+1)) ;;
-      *) log "undetermined, not upgrading: $kind $name ($rest)"; unknown="$unknown $name"; n_unk=$((n_unk+1)) ;;
+      WAIT) log "waiting: $kind $name (${rest} more day(s))"; waiting="$waiting $name(${rest}d)"; n_wait=$((n_wait+1)); rec "$kind" "$name" waiting "$rest" ;;
+      *) log "undetermined, not upgrading: $kind $name ($rest)"; unknown="$unknown $name"; n_unk=$((n_unk+1)); rec "$kind" "$name" undetermined "$rest" ;;
     esac
   done
 }
@@ -122,6 +144,8 @@ brew update >/dev/null 2>&1 || log "warn: brew update failed; using cached metad
 # 先に一覧を取得してから処理する (process は here-string から読む)。
 formulae=$(brew outdated --formula --quiet 2>/dev/null) || formulae=""
 casks=$(brew outdated --cask --greedy --quiet 2>/dev/null) || casks=""
+vers_formula=$(brew outdated --formula --verbose 2>/dev/null) || vers_formula=""
+vers_cask=$(brew outdated --cask --greedy --verbose 2>/dev/null) || vers_cask=""
 process formula <<< "$formulae"
 process cask <<< "$casks"
 
@@ -135,6 +159,16 @@ log "summary: upgraded=$n_up waiting=$n_wait undetermined=$n_unk skipped=$n_skip
 [ -z "$unknown" ] || log "  undetermined:$unknown"
 [ -z "$failed" ] || log "  failed:$failed"
 [ -z "$manual" ] || log "  manual (sudo required):$manual"
+
+# 履歴を追記し (dry-run は記録しない)、レポートHTMLを更新する。失敗しても本処理は止めない。
+if [ "$DRY_RUN" -eq 0 ]; then
+  mkdir -p "$STATE_DIR" && printf '{"epoch":%s,"ts":"%s","min_days":%s,"counts":{"upgraded":%s,"waiting":%s,"undetermined":%s,"skipped":%s,"failed":%s,"manual":%s},"items":[%s]}\n' \
+    "$now" "$(date -r "$now" '+%Y-%m-%dT%H:%M:%S%z')" "$MIN_DAYS" "$n_up" "$n_wait" "$n_unk" "$n_skip" "$n_fail" "$n_manual" "$items" >> "$HISTORY" \
+    || log "warn: could not write history: $HISTORY"
+  if [ -x "$SELF_DIR/brew-cooldown-report.sh" ]; then
+    BREW_COOLDOWN_STATE_DIR="$STATE_DIR" "$SELF_DIR/brew-cooldown-report.sh" >/dev/null 2>&1 || log "warn: report generation failed"
+  fi
+fi
 
 if [ "$n_up" -gt 0 ]; then
   osascript -e "display notification \"Upgraded $n_up package(s):$upgraded\" with title \"brew-cooldown\"" >/dev/null 2>&1 || true

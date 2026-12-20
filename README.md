@@ -33,6 +33,7 @@
 |---|---|---|
 | `BREW_COOLDOWN_DAYS` | `3` | レシピの最小経過日数 |
 | `BREW_COOLDOWN_SKIP` | 空 | 更新しないパッケージ名(スペース区切り) |
+| `BREW_COOLDOWN_STATE_DIR` | `~/Library/Application Support/brew-cooldown` | 履歴とレポートの保存先 |
 
 必要なもの: macOS、Homebrew、`gh`(ログイン済み: `gh auth login`)、標準の bash 3.2。
 出力は標準出力。macOS通知は更新があった場合のみ。終了コード: 0 正常、1 upgrade失敗あり、2 事前チェックエラー。
@@ -51,14 +52,22 @@ GitHub Actions(`.github/workflows/ci.yml`)で shellcheck とテストを実行�
 ./setup.sh install                  # スクリプト配置 + plist生成 + launchd登録 (再実行しても同じ結果)
 ./setup.sh status                   # 登録状態の確認
 launchctl kickstart gui/$(id -u)/local.brew-cooldown-upgrade   # 今すぐ実行
-./setup.sh uninstall                # 登録解除 + 配置したファイルを削除 (ログは残す)
-./setup.sh uninstall --purge-log    # ログも削除
+./setup.sh uninstall                # 登録解除 + 配置したファイルを削除 (ログと履歴は残す)
+./setup.sh uninstall --purge        # ログ・履歴・レポートも削除
 ```
 
-- 配置先: `~/bin/brew-cooldown-upgrade.sh`、`~/Library/LaunchAgents/local.brew-cooldown-upgrade.plist`
+- 配置先: `~/bin/brew-cooldown-upgrade.sh`、`~/bin/brew-cooldown-report.sh`、`~/Library/LaunchAgents/local.brew-cooldown-upgrade.plist`
 - スクリプトを更新したら `./setup.sh install` を再実行して `~/bin` のコピーを置き換える(`./setup.sh status` で古いかどうか分かる)
 - plist 内の `YOUR_USERNAME` は `install` が自動で置換する
 - launchd 下でも `gh` の認証が使える必要がある(GUIログイン中のセッションならキーチェーン経由で動く)。初回実行後にログを確認すること
+
+## 履歴とレポート
+
+- 実行のたびに(`--dry-run` を除く)、結果を `~/Library/Application Support/brew-cooldown/history.jsonl` に1行追記する。無期限に保持する(削除は手動、または `./setup.sh uninstall --purge`)
+- 同じ場所の `report.html` を毎回再生成する。外部ライブラリ・通信なしの単体ファイル。ローカルにだけ置き、公開しない前提(パッケージの一覧は環境情報のため)
+- 表示: 最終実行のサマリ、要対応(manual / 失敗 / 判定不能)、更新待ち(あと何日)、実行履歴、パッケージ別の状態
+- 開く: `~/bin/brew-cooldown-report.sh --open`
+- 保存先は `BREW_COOLDOWN_STATE_DIR` で変更できる
 
 ## ログ
 

@@ -5,7 +5,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck brew-cooldown-upgrade.sh setup.sh tests/test.sh
+      - run: shellcheck brew-cooldown-upgrade.sh brew-cooldown-report.sh setup.sh tests/test.sh
   test:
     runs-on: macos-latest
     steps:

@@ -13,7 +13,12 @@ cat > "$W/bin/brew" <<'FAKE'
 #!/bin/bash
 case "$1" in
   update|cleanup) exit 0 ;;
-  outdated) case "$2" in --formula) printf '%s' "${FAKE_FORMULAE:-}" ;; --cask) printf '%s' "${FAKE_CASKS:-}" ;; esac; exit 0 ;;
+  outdated)
+    case "$2" in --formula) list="${FAKE_FORMULAE:-}"; sep='<' ;; --cask) list="${FAKE_CASKS:-}"; sep='!=' ;; esac
+    if [ "${*: -1}" = "--verbose" ]; then
+      printf '%s\n' "$list" | while IFS= read -r n; do [ -z "$n" ] || echo "$n (1.0) $sep 2.0"; done
+    else printf '%s' "$list"; fi
+    exit 0 ;;
   info)
     name="${*: -1}"; kind=formula; case "$*" in *--cask*) kind=cask ;; esac
     [ "$name" != "$FAKE_INFO_FAIL" ] || exit 1
@@ -46,7 +51,7 @@ DAY=86400
 run() {
   local desc=$1 want_rc=$2 want=$3; shift 3
   : > "$W/log"; : > "$W/out"
-  env FAKE_LOG="$W/log" FAKE_GH_OUT="$W/gh" BREW_COOLDOWN_PATH_PREFIX="$W/bin" "$@" \
+  env FAKE_LOG="$W/log" FAKE_GH_OUT="$W/gh" BREW_COOLDOWN_PATH_PREFIX="$W/bin" BREW_COOLDOWN_STATE_DIR="$W/state" "$@" \
     /bin/bash "$SCRIPT" >"$W/out" 2>&1
   local rc=$? ok=1 w
   [ "$rc" -eq "$want_rc" ] || ok=0
@@ -69,7 +74,7 @@ run "新しいレシピは待機 (upgrade しない)" 0 "waiting: formula foo;!u
 printf '%s\tfoo 1.0\n' "$old" > "$W/gh"
 # --dry-run は引数なので run() を使わず直接実行する
 : > "$W/log"
-env FAKE_LOG="$W/log" FAKE_GH_OUT="$W/gh" BREW_COOLDOWN_PATH_PREFIX="$W/bin" FAKE_FORMULAE=foo /bin/bash "$SCRIPT" --dry-run >"$W/out" 2>&1
+env FAKE_LOG="$W/log" FAKE_GH_OUT="$W/gh" BREW_COOLDOWN_PATH_PREFIX="$W/bin" BREW_COOLDOWN_STATE_DIR="$W/state" FAKE_FORMULAE=foo /bin/bash "$SCRIPT" --dry-run >"$W/out" 2>&1
 if grep -q 'eligible: formula foo' "$W/out" && ! grep -q upgrade "$W/log"; then pass=$((pass+1)); echo "ok   - --dry-run は upgrade しない"; else fail=$((fail+1)); echo "FAIL - --dry-run"; fi
 
 printf '%s\tfoo: update 1.0 bottle.\n%s\tfoo 1.0\n' "$new" "$old" > "$W/gh"
@@ -98,6 +103,21 @@ run "formula の失敗は sudo 文言でも failed" 1 "failed=1" FAKE_FORMULAE=f
 run "gh 未ログインは rc=2" 2 "not logged in" FAKE_GH_AUTH_RC=1
 run "BREW_COOLDOWN_DAYS が不正なら rc=2" 2 "must be a non-negative integer" BREW_COOLDOWN_DAYS=x
 run "BREW_COOLDOWN_DAYS=0 なら新しくても対象" 0 "upgrade --formula foo" FAKE_FORMULAE=foo BREW_COOLDOWN_DAYS=0
+
+# --- 履歴とレポート ---
+rm -rf "$W/state"; printf '%s\tfoo 1.0\n' "$old" > "$W/gh"
+run "履歴: upgrade が1行記録される (バージョン付き)" 0 "upgraded=1" FAKE_FORMULAE=foo
+if [ "$(wc -l < "$W/state/history.jsonl")" -eq 1 ] && grep -q '"name":"foo","status":"upgraded","detail":"","from":"1.0","to":"2.0"' "$W/state/history.jsonl"; then pass=$((pass+1)); echo "ok   - 履歴の内容"; else fail=$((fail+1)); echo "FAIL - 履歴の内容"; cat "$W/state/history.jsonl"; fi
+printf '%s\tfoo 1.0\n' "$new" > "$W/gh"
+run "履歴: 待機は残り日数付きで追記される" 0 "waiting: formula foo" FAKE_FORMULAE=foo
+if [ "$(wc -l < "$W/state/history.jsonl")" -eq 2 ] && tail -1 "$W/state/history.jsonl" | grep -q '"status":"waiting","detail":"[0-9]"'; then pass=$((pass+1)); echo "ok   - 履歴の追記 (待機)"; else fail=$((fail+1)); echo "FAIL - 履歴の追記"; cat "$W/state/history.jsonl"; fi
+if grep -q 'const DATA' "$W/state/report.html" && grep -c '"epoch"' "$W/state/report.html" | grep -q '^2$'; then pass=$((pass+1)); echo "ok   - report.html に履歴が埋め込まれる"; else fail=$((fail+1)); echo "FAIL - report.html"; fi
+env BREW_COOLDOWN_STATE_DIR="$W/state" FAKE_LOG="$W/log" FAKE_GH_OUT="$W/gh" BREW_COOLDOWN_PATH_PREFIX="$W/bin" FAKE_FORMULAE=foo /bin/bash "$SCRIPT" --dry-run >/dev/null 2>&1
+if [ "$(wc -l < "$W/state/history.jsonl")" -eq 2 ]; then pass=$((pass+1)); echo "ok   - --dry-run は履歴に記録しない"; else fail=$((fail+1)); echo "FAIL - dry-run が履歴に記録した"; fi
+if command -v node >/dev/null 2>&1; then
+  sed -n '/^<script>/,/^<\/script>/p' "$W/state/report.html" | sed '1d;$d' > "$W/r.js"
+  if node --check "$W/r.js" 2>/dev/null; then pass=$((pass+1)); echo "ok   - レポートのJSが構文として正しい"; else fail=$((fail+1)); echo "FAIL - レポートのJS構文"; fi
+fi
 
 echo "---"; echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]
