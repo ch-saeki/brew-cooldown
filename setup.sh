@@ -34,6 +34,10 @@ case "${1:-}" in
     ;;
   status)
     if loaded; then echo "launchd: registered"; else echo "launchd: not registered"; fi
+    if [ -e "$BIN" ]; then
+      if cmp -s "$SRC_DIR/brew-cooldown-upgrade.sh" "$BIN"; then echo "installed copy: up to date"
+      else echo "installed copy: OUTDATED (run: ./setup.sh install)"; fi
+    fi
     for f in "$BIN" "$PLIST" "$LOG"; do
       if [ -e "$f" ]; then echo "exists:  $f"; else echo "missing: $f"; fi
     done
