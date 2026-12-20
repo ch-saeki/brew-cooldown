@@ -162,9 +162,10 @@ log "summary: upgraded=$n_up waiting=$n_wait undetermined=$n_unk skipped=$n_skip
 
 # 履歴を追記し (dry-run は記録しない)、レポートHTMLを更新する。失敗しても本処理は止めない。
 if [ "$DRY_RUN" -eq 0 ]; then
-  mkdir -p "$STATE_DIR" && printf '{"epoch":%s,"ts":"%s","min_days":%s,"counts":{"upgraded":%s,"waiting":%s,"undetermined":%s,"skipped":%s,"failed":%s,"manual":%s},"items":[%s]}\n' \
-    "$now" "$(date -r "$now" '+%Y-%m-%dT%H:%M:%S%z')" "$MIN_DAYS" "$n_up" "$n_wait" "$n_unk" "$n_skip" "$n_fail" "$n_manual" "$items" >> "$HISTORY" \
-    || log "warn: could not write history: $HISTORY"
+  if ! { mkdir -p "$STATE_DIR" && printf '{"epoch":%s,"ts":"%s","min_days":%s,"counts":{"upgraded":%s,"waiting":%s,"undetermined":%s,"skipped":%s,"failed":%s,"manual":%s},"items":[%s]}\n' \
+    "$now" "$(date -r "$now" '+%Y-%m-%dT%H:%M:%S%z')" "$MIN_DAYS" "$n_up" "$n_wait" "$n_unk" "$n_skip" "$n_fail" "$n_manual" "$items" >> "$HISTORY"; }; then
+    log "warn: could not write history: $HISTORY"
+  fi
   if [ -x "$SELF_DIR/brew-cooldown-report.sh" ]; then
     BREW_COOLDOWN_STATE_DIR="$STATE_DIR" "$SELF_DIR/brew-cooldown-report.sh" >/dev/null 2>&1 || log "warn: report generation failed"
   fi
