@@ -39,17 +39,16 @@
 ## インストール(launchd、毎日12:00)
 
 ```sh
-mkdir -p ~/bin ~/Library/Logs
-cp brew-cooldown-upgrade.sh ~/bin/ && chmod +x ~/bin/brew-cooldown-upgrade.sh
-sed "s/YOUR_USERNAME/$(id -un)/g" launchd/local.brew-cooldown-upgrade.plist \
-  > ~/Library/LaunchAgents/local.brew-cooldown-upgrade.plist
-
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.brew-cooldown-upgrade.plist
+./setup.sh install                  # スクリプト配置 + plist生成 + launchd登録 (再実行しても同じ結果)
+./setup.sh status                   # 登録状態の確認
 launchctl kickstart gui/$(id -u)/local.brew-cooldown-upgrade   # 今すぐ実行
-launchctl bootout gui/$(id -u)/local.brew-cooldown-upgrade     # 登録解除
+./setup.sh uninstall                # 登録解除 + 配置したファイルを削除 (ログは残す)
+./setup.sh uninstall --purge-log    # ログも削除
 ```
 
-launchd 下でも `gh` の認証が使える必要がある(GUIログイン中のセッションならキーチェーン経由で動く)。初回実行後にログを確認すること。
+- 配置先: `~/bin/brew-cooldown-upgrade.sh`、`~/Library/LaunchAgents/local.brew-cooldown-upgrade.plist`
+- plist 内の `YOUR_USERNAME` は `install` が自動で置換する
+- launchd 下でも `gh` の認証が使える必要がある(GUIログイン中のセッションならキーチェーン経由で動く)。初回実行後にログを確認すること
 
 ## ログ
 
