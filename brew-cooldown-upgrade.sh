@@ -1,0 +1,121 @@
+#!/bin/bash
+# brew-cooldown-upgrade: レシピの最終更新から BREW_COOLDOWN_DAYS 日以上
+# 経過した formula/cask だけを upgrade する。判定不能な場合は更新しない (fail closed)。
+# 使い方: brew-cooldown-upgrade.sh [--dry-run]
+set -u
+
+export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
+export HOMEBREW_NO_ENV_HINTS=1
+
+MIN_DAYS="${BREW_COOLDOWN_DAYS:-3}"
+SKIP_LIST="${BREW_COOLDOWN_SKIP:-}"
+DRY_RUN=0
+
+case "${1:-}" in
+  "") ;;
+  --dry-run) DRY_RUN=1 ;;
+  -h|--help)
+    echo "usage: ${0##*/} [--dry-run]"
+    echo "env: BREW_COOLDOWN_DAYS (既定 3), BREW_COOLDOWN_SKIP (スペース区切りの除外リスト)"
+    exit 0 ;;
+  *) echo "error: unknown argument: $1" >&2; exit 2 ;;
+esac
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
+
+case "$MIN_DAYS" in
+  ''|*[!0-9]*) echo "error: BREW_COOLDOWN_DAYS must be a non-negative integer: $MIN_DAYS" >&2; exit 2 ;;
+esac
+command -v brew >/dev/null 2>&1 || { echo "error: brew not found in PATH" >&2; exit 2; }
+command -v gh >/dev/null 2>&1 || { echo "error: gh not found (brew install gh)" >&2; exit 2; }
+gh auth token >/dev/null 2>&1 || { echo "error: gh is not logged in (run: gh auth login)" >&2; exit 2; }
+
+now=$(date +%s)
+upgraded=""; waiting=""; unknown=""; skipped=""; failed=""; manual=""
+n_up=0; n_wait=0; n_unk=0; n_skip=0; n_fail=0; n_manual=0
+
+# cask の upgrade は sudo を要求することがある。パスワード無しで sudo できない
+# (launchd 等の非対話実行) 場合、cask は自動更新せず手動更新として報告する。
+if sudo -n true >/dev/null 2>&1; then CAN_SUDO=1; else CAN_SUDO=0; fi
+
+# $1=formula|cask $2=name。"ELIGIBLE" / "WAIT <残り日数>" / "UNKNOWN <理由>" を出力する。
+judge() {
+  local kind=$1 name=$2 json tap path repo d t age need
+  json=$(brew info --json=v2 "--$kind" "$name" 2>/dev/null) || { echo "UNKNOWN brew-info-failed"; return; }
+  tap=$(printf '%s\n' "$json" | sed -n 's/^ *"tap": *"\([^"]*\)".*/\1/p' | head -1)
+  path=$(printf '%s\n' "$json" | sed -n 's/^ *"ruby_source_path": *"\([^"]*\)".*/\1/p' | head -1)
+  case "$tap" in
+    homebrew/core) repo="homebrew-core" ;;
+    homebrew/cask) repo="homebrew-cask" ;;
+    *) echo "UNKNOWN unsupported-tap:${tap:-none}"; return ;;
+  esac
+  [ -n "$path" ] || { echo "UNKNOWN no-recipe-path"; return; }
+  d=$(gh api "repos/Homebrew/$repo/commits?path=$path&per_page=1" --jq '.[0].commit.committer.date' 2>/dev/null) || { echo "UNKNOWN api-failed"; return; }
+  case "$d" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
+    *) echo "UNKNOWN bad-date"; return ;;
+  esac
+  t=$(TZ=UTC date -j -f "%Y-%m-%dT%H:%M:%SZ" "$d" +%s 2>/dev/null) || { echo "UNKNOWN date-parse-failed"; return; }
+  age=$(( now - t ))
+  need=$(( MIN_DAYS * 86400 ))
+  if [ "$age" -ge "$need" ]; then
+    echo "ELIGIBLE"
+  else
+    echo "WAIT $(( (need - age + 86399) / 86400 ))"
+  fi
+}
+
+process() { # $1=formula|cask
+  local kind=$1 name verdict word rest
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    case " $SKIP_LIST " in
+      *" $name "*) log "skip (excluded): $name"; skipped="$skipped $name"; n_skip=$((n_skip+1)); continue ;;
+    esac
+    case "$name" in
+      */*) log "warn: skip third-party tap package (unsupported): $name"; skipped="$skipped $name"; n_skip=$((n_skip+1)); continue ;;
+    esac
+    verdict=$(judge "$kind" "$name")
+    word=${verdict%% *}; rest=${verdict#"$word"}; rest=${rest# }
+    case "$word" in
+      ELIGIBLE)
+        if [ "$kind" = cask ] && [ "$CAN_SUDO" -eq 0 ]; then
+          log "manual: cask $name is eligible but sudo is unavailable; run: brew upgrade --cask $name"
+          manual="$manual $name"; n_manual=$((n_manual+1))
+        elif [ "$DRY_RUN" -eq 1 ]; then
+          log "eligible: $kind $name"
+        elif HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade "--$kind" "$name"; then
+          log "upgraded: $kind $name"; upgraded="$upgraded $name"; n_up=$((n_up+1))
+        else
+          log "error: upgrade failed: $kind $name"; failed="$failed $name"; n_fail=$((n_fail+1))
+        fi ;;
+      WAIT) log "waiting: $kind $name (${rest} more day(s))"; waiting="$waiting $name(${rest}d)"; n_wait=$((n_wait+1)) ;;
+      *) log "undetermined, not upgrading: $kind $name ($rest)"; unknown="$unknown $name"; n_unk=$((n_unk+1)) ;;
+    esac
+  done
+}
+
+log "start (min_days=$MIN_DAYS dry_run=$DRY_RUN)"
+brew update >/dev/null 2>&1 || log "warn: brew update failed; using cached metadata"
+
+# 先に一覧を取得してから処理する (process は here-string から読む)。
+formulae=$(brew outdated --formula --quiet 2>/dev/null) || formulae=""
+casks=$(brew outdated --cask --greedy --quiet 2>/dev/null) || casks=""
+process formula <<< "$formulae"
+process cask <<< "$casks"
+
+if [ "$DRY_RUN" -eq 0 ]; then
+  brew cleanup >/dev/null 2>&1 || log "warn: brew cleanup failed"
+fi
+
+log "summary: upgraded=$n_up waiting=$n_wait undetermined=$n_unk skipped=$n_skip failed=$n_fail manual=$n_manual"
+[ -z "$upgraded" ] || log "  upgraded:$upgraded"
+[ -z "$waiting" ] || log "  waiting:$waiting"
+[ -z "$unknown" ] || log "  undetermined:$unknown"
+[ -z "$failed" ] || log "  failed:$failed"
+[ -z "$manual" ] || log "  manual (sudo required):$manual"
+
+if [ "$n_up" -gt 0 ]; then
+  osascript -e "display notification \"Upgraded $n_up package(s):$upgraded\" with title \"brew-cooldown\"" >/dev/null 2>&1 || true
+fi
+[ "$n_fail" -eq 0 ]
