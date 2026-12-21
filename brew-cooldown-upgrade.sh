@@ -11,7 +11,7 @@ export HOMEBREW_NO_ENV_HINTS=1
 MIN_DAYS="${BREW_COOLDOWN_DAYS:-3}"
 SKIP_LIST="${BREW_COOLDOWN_SKIP:-}"
 STATE_DIR="${BREW_COOLDOWN_STATE_DIR:-$HOME/Library/Application Support/brew-cooldown}"
-HISTORY="$STATE_DIR/history.jsonl"
+HISTORY="$STATE_DIR/history.tsv"
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 DRY_RUN=0
 
@@ -47,14 +47,15 @@ version_of() {
   printf '%s\n' "$src" | awk -v n="$2" '$1==n { s=$0; sub(/^[^(]*\(/,"",s); f=s; sub(/\).*/,"",f); print f "\t" $NF; exit }'
 }
 
-jesc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+# TSV の1フィールドにする。空は "-" (read の IFS で空フィールドが詰められるのを防ぐ)。
+tsv() { local v; v=$(printf '%s' "$1" | tr -d '\t\n'); printf '%s' "${v:--}"; }
 
-# 履歴用: パッケージ1件の結果を items に追加する。$1=kind $2=name $3=status $4=detail
+# 履歴用: パッケージ1件の結果を items (TSV行) に追加する。$1=kind $2=name $3=status $4=detail
 rec() {
   local v from to
   v=$(version_of "$1" "$2"); from=${v%%$'\t'*}; to=${v#*$'\t'}
   [ -n "$v" ] || { from=""; to=""; }
-  items="$items${items:+,}{\"kind\":\"$1\",\"name\":\"$(jesc "$2")\",\"status\":\"$3\",\"detail\":\"$(jesc "${4:-}")\",\"from\":\"$(jesc "$from")\",\"to\":\"$(jesc "$to")\"}"
+  items="$items$(printf 'I\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$now" "$1" "$(tsv "$2")" "$3" "$(tsv "${4:-}")" "$(tsv "$from")" "$(tsv "$to")")"$'\n'
 }
 
 # 判定の起点日: レシピに触れた最新コミットのうち、bottle 更新コミット
@@ -160,14 +161,12 @@ log "summary: upgraded=$n_up waiting=$n_wait undetermined=$n_unk skipped=$n_skip
 [ -z "$failed" ] || log "  failed:$failed"
 [ -z "$manual" ] || log "  manual (sudo required):$manual"
 
-# 履歴を追記し (dry-run は記録しない)、レポートHTMLを更新する。失敗しても本処理は止めない。
+# 履歴を追記する (dry-run は記録しない)。失敗しても本処理は止めない。
+# 形式 (TAB区切り): R=実行ごとの要約行、I=パッケージごとの結果行。
 if [ "$DRY_RUN" -eq 0 ]; then
-  if ! { mkdir -p "$STATE_DIR" && printf '{"epoch":%s,"ts":"%s","min_days":%s,"counts":{"upgraded":%s,"waiting":%s,"undetermined":%s,"skipped":%s,"failed":%s,"manual":%s},"items":[%s]}\n' \
-    "$now" "$(date -r "$now" '+%Y-%m-%dT%H:%M:%S%z')" "$MIN_DAYS" "$n_up" "$n_wait" "$n_unk" "$n_skip" "$n_fail" "$n_manual" "$items" >> "$HISTORY"; }; then
+  if ! { mkdir -p "$STATE_DIR" && printf 'R\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n%s' \
+    "$now" "$MIN_DAYS" "$n_up" "$n_wait" "$n_unk" "$n_skip" "$n_fail" "$n_manual" "$items" >> "$HISTORY"; }; then
     log "warn: could not write history: $HISTORY"
-  fi
-  if [ -x "$SELF_DIR/brew-cooldown-report.sh" ]; then
-    BREW_COOLDOWN_STATE_DIR="$STATE_DIR" "$SELF_DIR/brew-cooldown-report.sh" >/dev/null 2>&1 || log "warn: report generation failed"
   fi
 fi
 

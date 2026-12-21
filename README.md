@@ -63,10 +63,12 @@ launchctl kickstart gui/$(id -u)/local.brew-cooldown-upgrade   # 今すぐ実行
 
 ## 履歴とレポート
 
-- 実行のたびに(`--dry-run` を除く)、結果を `~/Library/Application Support/brew-cooldown/history.jsonl` に1行追記する。無期限に保持する(削除は手動、または `./setup.sh uninstall --purge`)
-- 同じ場所の `report.html` を毎回再生成する。外部ライブラリ・通信なしの単体ファイル。ローカルにだけ置き、公開しない前提(パッケージの一覧は環境情報のため)
-- 表示: 最終実行のサマリ、要対応(manual / 失敗 / 判定不能)、更新待ち(あと何日)、実行履歴、パッケージ別の状態
-- 開く: `~/bin/brew-cooldown-report.sh --open`
+- 実行のたびに(`--dry-run` を除く)、結果を `~/Library/Application Support/brew-cooldown/history.tsv` に追記する。無期限に保持する(削除は手動、または `./setup.sh uninstall --purge`)
+  - TAB区切り。`R` 行が実行ごとの要約、`I` 行がパッケージごとの結果(種別・名前・状態・詳細・旧版・新版)。空欄は `-`
+- コンソールに表示: `~/bin/brew-cooldown-report.sh [-n 実行履歴の件数]`
+  - 最終実行のサマリ、要対応(手動更新が必要 / 失敗 / 判定不能)、更新待ち(あと何日)、実行履歴、最近の更新
+  - 色は端末のときだけ付く。`NO_COLOR=1` で無効化
+- 履歴はパッケージ名を含む環境情報なので、ローカルにだけ置き、公開しない前提
 - 保存先は `BREW_COOLDOWN_STATE_DIR` で変更できる
 
 ## ログ

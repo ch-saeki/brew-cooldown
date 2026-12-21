@@ -104,20 +104,25 @@ run "gh 未ログインは rc=2" 2 "not logged in" FAKE_GH_AUTH_RC=1
 run "BREW_COOLDOWN_DAYS が不正なら rc=2" 2 "must be a non-negative integer" BREW_COOLDOWN_DAYS=x
 run "BREW_COOLDOWN_DAYS=0 なら新しくても対象" 0 "upgrade --formula foo" FAKE_FORMULAE=foo BREW_COOLDOWN_DAYS=0
 
-# --- 履歴とレポート ---
+# --- 履歴とコンソールレポート ---
+H="$W/state/history.tsv"; REPORT="$ROOT/brew-cooldown-report.sh"
 rm -rf "$W/state"; printf '%s\tfoo 1.0\n' "$old" > "$W/gh"
-run "履歴: upgrade が1行記録される (バージョン付き)" 0 "upgraded=1" FAKE_FORMULAE=foo
-if [ "$(wc -l < "$W/state/history.jsonl")" -eq 1 ] && grep -q '"name":"foo","status":"upgraded","detail":"","from":"1.0","to":"2.0"' "$W/state/history.jsonl"; then pass=$((pass+1)); echo "ok   - 履歴の内容"; else fail=$((fail+1)); echo "FAIL - 履歴の内容"; cat "$W/state/history.jsonl"; fi
+run "履歴: upgrade が記録される" 0 "upgraded=1" FAKE_FORMULAE=foo
+if [ "$(grep -c '^R' "$H")" -eq 1 ] && grep -q "^I.*formula.foo.upgraded.-.1.0.2.0$" "$H"; then pass=$((pass+1)); echo "ok   - 履歴の内容 (バージョン付き)"; else fail=$((fail+1)); echo "FAIL - 履歴の内容"; cat "$H"; fi
 printf '%s\tfoo 1.0\n' "$new" > "$W/gh"
 run "履歴: 待機は残り日数付きで追記される" 0 "waiting: formula foo" FAKE_FORMULAE=foo
-if [ "$(wc -l < "$W/state/history.jsonl")" -eq 2 ] && tail -1 "$W/state/history.jsonl" | grep -q '"status":"waiting","detail":"[0-9]"'; then pass=$((pass+1)); echo "ok   - 履歴の追記 (待機)"; else fail=$((fail+1)); echo "FAIL - 履歴の追記"; cat "$W/state/history.jsonl"; fi
-if grep -q 'const DATA' "$W/state/report.html" && grep -c '"epoch"' "$W/state/report.html" | grep -q '^2$'; then pass=$((pass+1)); echo "ok   - report.html に履歴が埋め込まれる"; else fail=$((fail+1)); echo "FAIL - report.html"; fi
+if [ "$(grep -c '^R' "$H")" -eq 2 ] && tail -1 "$H" | grep -q "^I.*formula.foo.waiting.[0-9]"; then pass=$((pass+1)); echo "ok   - 履歴の追記 (待機)"; else fail=$((fail+1)); echo "FAIL - 履歴の追記"; cat "$H"; fi
 env BREW_COOLDOWN_STATE_DIR="$W/state" FAKE_LOG="$W/log" FAKE_GH_OUT="$W/gh" BREW_COOLDOWN_PATH_PREFIX="$W/bin" FAKE_FORMULAE=foo /bin/bash "$SCRIPT" --dry-run >/dev/null 2>&1
-if [ "$(wc -l < "$W/state/history.jsonl")" -eq 2 ]; then pass=$((pass+1)); echo "ok   - --dry-run は履歴に記録しない"; else fail=$((fail+1)); echo "FAIL - dry-run が履歴に記録した"; fi
-if command -v node >/dev/null 2>&1; then
-  sed -n '/^<script>/,/^<\/script>/p' "$W/state/report.html" | sed '1d;$d' > "$W/r.js"
-  if node --check "$W/r.js" 2>/dev/null; then pass=$((pass+1)); echo "ok   - レポートのJSが構文として正しい"; else fail=$((fail+1)); echo "FAIL - レポートのJS構文"; fi
-fi
+if [ "$(grep -c '^R' "$H")" -eq 2 ]; then pass=$((pass+1)); echo "ok   - --dry-run は履歴に記録しない"; else fail=$((fail+1)); echo "FAIL - dry-run が履歴に記録した"; fi
+
+out=$(BREW_COOLDOWN_STATE_DIR="$W/state" /bin/bash "$REPORT")
+if printf '%s' "$out" | grep -q '更新待ち' && printf '%s' "$out" | grep -q 'foo  *1.0 → 2.0  *あと' && printf '%s' "$out" | grep -q '最近の更新'; then pass=$((pass+1)); echo "ok   - レポート表示 (更新待ち・バージョン・最近の更新)"; else fail=$((fail+1)); echo "FAIL - レポート表示"; echo "$out"; fi
+rm -rf "$W/state"; printf '%s\tfoo 1.0\n' "$old" > "$W/gh"
+run "cask の manual が履歴に記録される" 0 "manual=1" FAKE_CASKS=bar FAKE_UPGRADE_RC=1 FAKE_UPGRADE_MSG="sudo: a password is required"
+out=$(BREW_COOLDOWN_STATE_DIR="$W/state" /bin/bash "$REPORT")
+if printf '%s' "$out" | grep -q '要対応' && printf '%s' "$out" | grep -q 'brew upgrade --cask bar'; then pass=$((pass+1)); echo "ok   - レポート: manual は要対応に手動コマンド付きで出る"; else fail=$((fail+1)); echo "FAIL - レポート要対応"; echo "$out"; fi
+out=$(BREW_COOLDOWN_STATE_DIR="$W/none" /bin/bash "$REPORT")
+if printf '%s' "$out" | grep -q '履歴がありません'; then pass=$((pass+1)); echo "ok   - 履歴なしでも落ちない"; else fail=$((fail+1)); echo "FAIL - 履歴なし"; fi
 
 echo "---"; echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]

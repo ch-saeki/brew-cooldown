@@ -41,7 +41,7 @@ case "${1:-}" in
       if cmp -s "$SRC_DIR/brew-cooldown-upgrade.sh" "$BIN" && cmp -s "$SRC_DIR/brew-cooldown-report.sh" "$REPORT_BIN"; then echo "installed copy: up to date"
       else echo "installed copy: OUTDATED (run: ./setup.sh install)"; fi
     fi
-    for f in "$BIN" "$REPORT_BIN" "$PLIST" "$LOG" "$STATE_DIR/history.jsonl" "$STATE_DIR/report.html"; do
+    for f in "$BIN" "$REPORT_BIN" "$PLIST" "$LOG" "$STATE_DIR/history.tsv"; do
       if [ -e "$f" ]; then echo "exists:  $f"; else echo "missing: $f"; fi
     done
     ;;
