@@ -12,7 +12,6 @@ MIN_DAYS="${BREW_COOLDOWN_DAYS:-3}"
 SKIP_LIST="${BREW_COOLDOWN_SKIP:-}"
 STATE_DIR="${BREW_COOLDOWN_STATE_DIR:-$HOME/Library/Application Support/brew-cooldown}"
 HISTORY="$STATE_DIR/history.tsv"
-SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 DRY_RUN=0
 
 case "${1:-}" in
