@@ -1,9 +1,9 @@
 #!/bin/bash
 # 履歴 (history.tsv) をコンソールに表示する。
-# 使い方: brew-cooldown-report.sh [-n 実行履歴の表示件数 (既定 10)]
+# 使い方: bcr.sh [-n 実行履歴の表示件数 (既定 10)]
 set -eu
 
-STATE_DIR="${BREW_COOLDOWN_STATE_DIR:-$HOME/Library/Application Support/brew-cooldown}"
+STATE_DIR="${BCU_STATE_DIR:-$HOME/Library/Application Support/bcu}"
 HISTORY="$STATE_DIR/history.tsv"
 N=10
 
@@ -27,7 +27,7 @@ last_line=$(awk -F'\t' '$1=="R"{l=$0} END{print l}' "$HISTORY")
 IFS=$TAB read -r _ epoch min_days n_up n_wait n_unk n_skip n_fail n_manual <<< "$last_line"
 runs=$(awk -F'\t' '$1=="R"' "$HISTORY" | wc -l | tr -d ' ')
 
-echo "${B}brew-cooldown${Z}  ${D}最終実行 $(dt "$epoch") / 猶予 ${min_days}日 / 履歴 ${runs}回${Z}"
+echo "${B}bcu${Z}  ${D}最終実行 $(dt "$epoch") / 猶予 ${min_days}日 / 履歴 ${runs}回${Z}"
 echo "更新 ${G}${n_up}${Z}  待機 ${C}${n_wait}${Z}  手動 ${Y}${n_manual}${Z}  失敗 ${R}${n_fail}${Z}  判定不能 ${Y}${n_unk}${Z}  スキップ ${n_skip}"
 
 latest=$(awk -F'\t' -v e="$epoch" '$1=="I" && $2==e' "$HISTORY")
