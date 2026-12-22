@@ -13,14 +13,48 @@ MIN_DAYS="${BREW_COOLDOWN_DAYS:-3}"
 SKIP_LIST="${BREW_COOLDOWN_SKIP:-}"
 STATE_DIR="${BREW_COOLDOWN_STATE_DIR:-$HOME/Library/Application Support/brew-cooldown}"
 HISTORY="$STATE_DIR/history.tsv"
+# パッケージ別の日数上書き。1行1件 "name=days"、# 以降はコメント。
+CONFIG="${BREW_COOLDOWN_CONFIG:-$STATE_DIR/config}"
 DRY_RUN=0
+
+# config サブコマンド: config [list] | set <name> <days> | unset <name>
+config_cmd() {
+  local sub=${1:-list} name=${2:-} days=${3:-} tmp
+  case "$sub" in
+    list)
+      echo "default: ${MIN_DAYS} day(s)  (BREW_COOLDOWN_DAYS)"
+      echo "skip:    ${SKIP_LIST:-(none)}  (BREW_COOLDOWN_SKIP)"
+      echo "config:  $CONFIG"
+      if [ -f "$CONFIG" ]; then sed 's/#.*//; s/[[:space:]]//g; /^$/d; s/^/  /' "$CONFIG"; else echo "  (no file)"; fi
+      return 0 ;;
+    set|unset) ;;
+    *) echo "usage: ${0##*/} config [list] | set <name> <days> | unset <name>" >&2; return 2 ;;
+  esac
+  case "$name" in
+    ''|*[!A-Za-z0-9@._+/-]*) echo "error: invalid package name: $name" >&2; return 2 ;;
+  esac
+  if [ "$sub" = set ]; then
+    case "$days" in
+      ''|*[!0-9]*) echo "error: days must be a non-negative integer: $days" >&2; return 2 ;;
+    esac
+  fi
+  mkdir -p "$(dirname "$CONFIG")" || return 2
+  tmp=$(mktemp) || return 2
+  if [ -f "$CONFIG" ]; then
+    awk -F= -v n="$name" '{ k=$1; sub(/#.*/,"",k); gsub(/[ \t]/,"",k) } k!=n' "$CONFIG" > "$tmp"
+  fi
+  [ "$sub" = unset ] || echo "$name=$days" >> "$tmp"
+  mv "$tmp" "$CONFIG" && echo "$sub: $name${days:+=$days} ($CONFIG)"
+}
 
 case "${1:-}" in
   "") ;;
+  config) shift; config_cmd "$@"; exit $? ;;
   --dry-run) DRY_RUN=1 ;;
   -h|--help)
-    echo "usage: ${0##*/} [--dry-run]"
+    echo "usage: ${0##*/} [--dry-run] | config [list] | set <name> <days> | unset <name>"
     echo "env: BREW_COOLDOWN_DAYS (既定 3), BREW_COOLDOWN_SKIP (スペース区切りの除外リスト)"
+    echo "config: \$BREW_COOLDOWN_CONFIG (既定 <state>/config) に name=days を1行ずつ書くとパッケージ別に日数を上書き"
     exit 0 ;;
   *) echo "error: unknown argument: $1" >&2; exit 2 ;;
 esac
@@ -73,12 +107,19 @@ rec() {
   items="$items$(printf 'I\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$now" "$1" "$(tsv "$2")" "$3" "$(tsv "${4:-}")" "$(tsv "$from")" "$(tsv "$to")")"$'\n'
 }
 
+# $1=name。config に name=days があればその値、なければ MIN_DAYS を出力する。
+days_for() {
+  local d=""
+  [ -f "$CONFIG" ] && d=$(sed 's/#.*//' "$CONFIG" | awk -F= -v n="$1" '{ k=$1; v=$2; gsub(/[ \t]/,"",k); gsub(/[ \t]/,"",v) } k==n { print v; exit }')
+  echo "${d:-$MIN_DAYS}"
+}
+
 # 判定の起点日: レシピに触れた最新コミットのうち、bottle 更新コミット
 # ("<name>: update <ver> bottle.") を除いたもの。bottle 更新は CI が機械的に
 # 行うため、バージョンを上げたコミットから数える。直近10件がすべて bottle 更新なら判定不能。
 # $1=formula|cask $2=name。"ELIGIBLE" / "WAIT <残り日数>" / "UNKNOWN <理由>" を出力する。
 judge() {
-  local kind=$1 name=$2 json tap path repo lines d cdate msg t age need
+  local kind=$1 name=$2 json tap path repo lines d cdate msg t age need days
   json=$(brew info --json=v2 "--$kind" "$name" 2>/dev/null) || { echo "UNKNOWN brew-info-failed"; return; }
   tap=$(printf '%s\n' "$json" | sed -n 's/^ *"tap": *"\([^"]*\)".*/\1/p' | head -1)
   path=$(printf '%s\n' "$json" | sed -n 's/^ *"ruby_source_path": *"\([^"]*\)".*/\1/p' | head -1)
@@ -101,7 +142,9 @@ judge() {
   esac
   t=$(TZ=UTC date -j -f "%Y-%m-%dT%H:%M:%SZ" "$d" +%s 2>/dev/null) || { echo "UNKNOWN date-parse-failed"; return; }
   age=$(( now - t ))
-  need=$(( MIN_DAYS * 86400 ))
+  days=$(days_for "$name")
+  case "$days" in ''|*[!0-9]*) echo "UNKNOWN bad-config-days"; return ;; esac
+  need=$(( days * 86400 ))
   if [ "$age" -ge "$need" ]; then
     echo "ELIGIBLE"
   else
