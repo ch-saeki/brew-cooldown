@@ -140,7 +140,7 @@ judge() {
     [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
     *) echo "UNKNOWN bad-date"; return ;;
   esac
-  t=$(TZ=UTC date -j -f "%Y-%m-%dT%H:%M:%SZ" "$d" +%s 2>/dev/null) || { echo "UNKNOWN date-parse-failed"; return; }
+  t=$({ TZ=UTC date -j -f "%Y-%m-%dT%H:%M:%SZ" "$d" +%s || date -u -d "$d" +%s; } 2>/dev/null) || { echo "UNKNOWN date-parse-failed"; return; }
   age=$(( now - t ))
   days=$(days_for "$name")
   case "$days" in ''|*[!0-9]*) echo "UNKNOWN bad-config-days"; return ;; esac
