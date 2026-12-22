@@ -5,7 +5,8 @@
 set -u
 
 # BREW_COOLDOWN_PATH_PREFIX はテスト用 (コマンドを差し替える)。
-export PATH="${BREW_COOLDOWN_PATH_PREFIX:+$BREW_COOLDOWN_PATH_PREFIX:}/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
+# $HOME/.local/bin は gh ラッパー (ghtkn 等。トークン期限切れ時に自動再認証する) を拾うため。
+export PATH="${BREW_COOLDOWN_PATH_PREFIX:+$BREW_COOLDOWN_PATH_PREFIX:}$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
 export HOMEBREW_NO_ENV_HINTS=1
 
 MIN_DAYS="${BREW_COOLDOWN_DAYS:-3}"
@@ -31,7 +32,22 @@ case "$MIN_DAYS" in
 esac
 command -v brew >/dev/null 2>&1 || { echo "error: brew not found in PATH" >&2; exit 2; }
 command -v gh >/dev/null 2>&1 || { echo "error: gh not found (brew install gh)" >&2; exit 2; }
-gh auth token >/dev/null 2>&1 || { echo "error: gh is not logged in (run: gh auth login)" >&2; exit 2; }
+gh auth token >/dev/null 2>&1 || { echo "error: gh auth failed (not logged in or token expired; gh=$(command -v gh)). run: gh auth login" >&2; exit 2; }
+
+# 同時実行の防止 (launchd と手動実行の重複)。mkdir は原子的。死んだ PID のロックは奪う。
+LOCK="$STATE_DIR/lock"
+mkdir -p "$STATE_DIR"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  holder=$(cat "$LOCK/pid" 2>/dev/null || true)
+  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') another run is in progress (pid $holder); exiting" >&2
+    exit 0
+  fi
+  rm -rf "$LOCK"
+  mkdir "$LOCK" 2>/dev/null || { echo "error: could not acquire lock: $LOCK" >&2; exit 2; }
+fi
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
 
 now=$(date +%s)
 items=""; vers_formula=""; vers_cask=""
@@ -98,17 +114,21 @@ judge() {
 # 失敗した場合 (launchd 等の非対話実行) は、失敗ではなく手動更新として報告する。
 # brew が here-string の stdin を消費しないよう </dev/null を付ける。
 upgrade_one() {
-  local kind=$1 name=$2 tmp rc
+  local kind=$1 name=$2 tmp rc reason
   tmp=$(mktemp)
   HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade "--$kind" "$name" </dev/null 2>&1 | tee "$tmp"
   rc=${PIPESTATUS[0]}
-  if [ "$rc" -eq 0 ]; then
+  if [ "$rc" -ne 0 ] && grep -q 'latest version is already installed' "$tmp"; then
+    # brew が非0を返すだけで、実際には最新。失敗にしない。
+    log "up to date: $kind $name"; rec "$kind" "$name" uptodate ""
+  elif [ "$rc" -eq 0 ]; then
     log "upgraded: $kind $name"; upgraded="$upgraded $name"; n_up=$((n_up+1)); rec "$kind" "$name" upgraded ""
   elif [ "$kind" = cask ] && grep -qE 'sudo: a (password|terminal)' "$tmp"; then
     log "manual: cask $name needs sudo; run: brew upgrade --cask $name"
     manual="$manual $name"; n_manual=$((n_manual+1)); rec "$kind" "$name" manual "sudo required"
   else
-    log "error: upgrade failed: $kind $name"; failed="$failed $name"; n_fail=$((n_fail+1)); rec "$kind" "$name" failed "rc=$rc"
+    reason=$(grep -m1 -E '^(Error|error):' "$tmp" || tail -n 1 "$tmp")
+    log "error: upgrade failed: $kind $name"; failed="$failed $name"; n_fail=$((n_fail+1)); rec "$kind" "$name" failed "rc=$rc ${reason}"
   fi
   rm -f "$tmp"
 }
