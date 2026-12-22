@@ -5,6 +5,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # apt 版は古く、手元の最新版と判定が食い違うため、バージョンを固定して取得する
+      - run: |
+          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz | tar -xJ
+          sudo install shellcheck-v0.12.0/shellcheck /usr/local/bin/shellcheck
+          shellcheck --version
       - run: shellcheck brew-cooldown-upgrade.sh brew-cooldown-report.sh setup.sh tests/test.sh
   test:
     runs-on: macos-latest
