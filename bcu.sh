@@ -1,20 +1,20 @@
 #!/bin/bash
-# brew-cooldown-upgrade: レシピの最終更新から BREW_COOLDOWN_DAYS 日以上
+# bcu: レシピの最終更新から BCU_DAYS 日以上
 # 経過した formula/cask だけを upgrade する。判定不能な場合は更新しない (fail closed)。
-# 使い方: brew-cooldown-upgrade.sh [--dry-run]
+# 使い方: bcu.sh [--dry-run]
 set -u
 
-# BREW_COOLDOWN_PATH_PREFIX はテスト用 (コマンドを差し替える)。
+# BCU_PATH_PREFIX はテスト用 (コマンドを差し替える)。
 # $HOME/.local/bin は gh ラッパー (ghtkn 等。トークン期限切れ時に自動再認証する) を拾うため。
-export PATH="${BREW_COOLDOWN_PATH_PREFIX:+$BREW_COOLDOWN_PATH_PREFIX:}$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="${BCU_PATH_PREFIX:+$BCU_PATH_PREFIX:}$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
 export HOMEBREW_NO_ENV_HINTS=1
 
-MIN_DAYS="${BREW_COOLDOWN_DAYS:-3}"
-SKIP_LIST="${BREW_COOLDOWN_SKIP:-}"
-STATE_DIR="${BREW_COOLDOWN_STATE_DIR:-$HOME/Library/Application Support/brew-cooldown}"
+MIN_DAYS="${BCU_DAYS:-3}"
+SKIP_LIST="${BCU_SKIP:-}"
+STATE_DIR="${BCU_STATE_DIR:-$HOME/Library/Application Support/bcu}"
 HISTORY="$STATE_DIR/history.tsv"
 # パッケージ別の日数上書き。1行1件 "name=days"、# 以降はコメント。
-CONFIG="${BREW_COOLDOWN_CONFIG:-$STATE_DIR/config}"
+CONFIG="${BCU_CONFIG:-$STATE_DIR/config}"
 DRY_RUN=0
 
 # config サブコマンド: config [list] | set <name> <days> | unset <name>
@@ -22,8 +22,8 @@ config_cmd() {
   local sub=${1:-list} name=${2:-} days=${3:-} tmp
   case "$sub" in
     list)
-      echo "default: ${MIN_DAYS} day(s)  (BREW_COOLDOWN_DAYS)"
-      echo "skip:    ${SKIP_LIST:-(none)}  (BREW_COOLDOWN_SKIP)"
+      echo "default: ${MIN_DAYS} day(s)  (BCU_DAYS)"
+      echo "skip:    ${SKIP_LIST:-(none)}  (BCU_SKIP)"
       echo "config:  $CONFIG"
       if [ -f "$CONFIG" ]; then sed 's/#.*//; s/[[:space:]]//g; /^$/d; s/^/  /' "$CONFIG"; else echo "  (no file)"; fi
       return 0 ;;
@@ -53,8 +53,8 @@ case "${1:-}" in
   --dry-run) DRY_RUN=1 ;;
   -h|--help)
     echo "usage: ${0##*/} [--dry-run] | config [list] | set <name> <days> | unset <name>"
-    echo "env: BREW_COOLDOWN_DAYS (既定 3), BREW_COOLDOWN_SKIP (スペース区切りの除外リスト)"
-    echo "config: \$BREW_COOLDOWN_CONFIG (既定 <state>/config) に name=days を1行ずつ書くとパッケージ別に日数を上書き"
+    echo "env: BCU_DAYS (既定 3), BCU_SKIP (スペース区切りの除外リスト)"
+    echo "config: \$BCU_CONFIG (既定 <state>/config) に name=days を1行ずつ書くとパッケージ別に日数を上書き"
     exit 0 ;;
   *) echo "error: unknown argument: $1" >&2; exit 2 ;;
 esac
@@ -62,7 +62,7 @@ esac
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
 case "$MIN_DAYS" in
-  ''|*[!0-9]*) echo "error: BREW_COOLDOWN_DAYS must be a non-negative integer: $MIN_DAYS" >&2; exit 2 ;;
+  ''|*[!0-9]*) echo "error: BCU_DAYS must be a non-negative integer: $MIN_DAYS" >&2; exit 2 ;;
 esac
 command -v brew >/dev/null 2>&1 || { echo "error: brew not found in PATH" >&2; exit 2; }
 command -v gh >/dev/null 2>&1 || { echo "error: gh not found (brew install gh)" >&2; exit 2; }
@@ -233,6 +233,6 @@ if [ "$DRY_RUN" -eq 0 ]; then
 fi
 
 if [ "$n_up" -gt 0 ]; then
-  osascript -e "display notification \"Upgraded $n_up package(s):$upgraded\" with title \"brew-cooldown\"" >/dev/null 2>&1 || true
+  osascript -e "display notification \"Upgraded $n_up package(s):$upgraded\" with title \"bcu\"" >/dev/null 2>&1 || true
 fi
 [ "$n_fail" -eq 0 ]

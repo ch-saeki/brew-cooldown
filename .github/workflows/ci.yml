@@ -18,7 +18,7 @@ jobs:
           tar -xJf shellcheck-v0.12.0.linux.x86_64.tar.xz
           sudo install shellcheck-v0.12.0/shellcheck /usr/local/bin/shellcheck
           shellcheck --version
-      - run: shellcheck brew-cooldown-upgrade.sh brew-cooldown-report.sh setup.sh tests/test.sh
+      - run: shellcheck bcu.sh bcr.sh setup.sh tests/test.sh
   test:
     runs-on: macos-latest
     steps:

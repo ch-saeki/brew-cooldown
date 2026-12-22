@@ -1,15 +1,15 @@
 #!/bin/bash
-# brew-cooldown のセットアップ / 解除。何度実行しても同じ結果になる。
+# bcu のセットアップ / 解除。何度実行しても同じ結果になる。
 # 使い方: ./setup.sh install | uninstall [--purge] | status
 set -eu
 
-LABEL="local.brew-cooldown-upgrade"
+LABEL="local.bcu"
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
-BIN="$HOME/bin/brew-cooldown-upgrade.sh"
+BIN="$HOME/bin/bcu.sh"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-REPORT_BIN="$HOME/bin/brew-cooldown-report.sh"
-LOG="$HOME/Library/Logs/brew-cooldown-upgrade.log"
-STATE_DIR="$HOME/Library/Application Support/brew-cooldown"
+REPORT_BIN="$HOME/bin/bcr.sh"
+LOG="$HOME/Library/Logs/bcu.log"
+STATE_DIR="$HOME/Library/Application Support/bcu"
 DOMAIN="gui/$(id -u)"
 
 loaded() { launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; }
@@ -21,8 +21,8 @@ case "${1:-}" in
     PATH="$HOME/.local/bin:$PATH"
     gh auth token >/dev/null 2>&1 || { echo "error: gh is not logged in (run: gh auth login)" >&2; exit 2; }
     mkdir -p "$HOME/bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-    install -m 755 "$SRC_DIR/brew-cooldown-upgrade.sh" "$BIN"
-    install -m 755 "$SRC_DIR/brew-cooldown-report.sh" "$REPORT_BIN"
+    install -m 755 "$SRC_DIR/bcu.sh" "$BIN"
+    install -m 755 "$SRC_DIR/bcr.sh" "$REPORT_BIN"
     sed "s|YOUR_USERNAME|$(id -un)|g" "$SRC_DIR/launchd/$LABEL.plist" > "$PLIST"
     plutil -lint "$PLIST" >/dev/null
     unload
@@ -39,7 +39,7 @@ case "${1:-}" in
   status)
     if loaded; then echo "launchd: registered"; else echo "launchd: not registered"; fi
     if [ -e "$BIN" ]; then
-      if cmp -s "$SRC_DIR/brew-cooldown-upgrade.sh" "$BIN" && cmp -s "$SRC_DIR/brew-cooldown-report.sh" "$REPORT_BIN"; then echo "installed copy: up to date"
+      if cmp -s "$SRC_DIR/bcu.sh" "$BIN" && cmp -s "$SRC_DIR/bcr.sh" "$REPORT_BIN"; then echo "installed copy: up to date"
       else echo "installed copy: OUTDATED (run: ./setup.sh install)"; fi
     fi
     for f in "$BIN" "$REPORT_BIN" "$PLIST" "$LOG" "$STATE_DIR/history.tsv"; do

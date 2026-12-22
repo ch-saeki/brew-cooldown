@@ -8,8 +8,8 @@
 必要なもの: macOS、Homebrew、`gh`(ログイン済み: `gh auth login`)。bash は標準の 3.2 で動く。
 
 ```sh
-./brew-cooldown-upgrade.sh --dry-run   # 何が更新されるか確認だけする (更新しない)
-./brew-cooldown-upgrade.sh             # 経過日数を満たしたものを upgrade
+./bcu.sh --dry-run   # 何が更新されるか確認だけする (更新しない)
+./bcu.sh             # 経過日数を満たしたものを upgrade
 ./setup.sh install                     # 毎日12:00に自動実行 (launchd)
 ```
 
@@ -19,10 +19,10 @@
 
 | コマンド | 動作 |
 |---|---|
-| `./brew-cooldown-upgrade.sh --dry-run` | 対象 / 待機中 / 判定不能を表示するだけ。履歴にも記録しない |
-| `./brew-cooldown-upgrade.sh` | 対象を upgrade し、結果を履歴に記録 |
-| `./brew-cooldown-upgrade.sh config ...` | パッケージ別の日数を管理 (下記) |
-| `./brew-cooldown-upgrade.sh -h` | ヘルプ |
+| `./bcu.sh --dry-run` | 対象 / 待機中 / 判定不能を表示するだけ。履歴にも記録しない |
+| `./bcu.sh` | 対象を upgrade し、結果を履歴に記録 |
+| `./bcu.sh config ...` | パッケージ別の日数を管理 (下記) |
+| `./bcu.sh -h` | ヘルプ |
 
 - `--dry-run` でも `brew update`(メタデータ更新のみ)は実行する
 - 対象は `brew outdated --formula` と `brew outdated --cask --greedy`。pin 済み formula は対象外
@@ -46,27 +46,27 @@
 
 | 環境変数 | 既定 | 意味 |
 |---|---|---|
-| `BREW_COOLDOWN_DAYS` | `3` | 最小経過日数 |
-| `BREW_COOLDOWN_SKIP` | 空 | 更新しないパッケージ名(スペース区切り) |
-| `BREW_COOLDOWN_CONFIG` | `<STATE_DIR>/config` | パッケージ別の日数設定ファイル |
-| `BREW_COOLDOWN_STATE_DIR` | `~/Library/Application Support/brew-cooldown` | 履歴・レポートの保存先 |
+| `BCU_DAYS` | `3` | 最小経過日数 |
+| `BCU_SKIP` | 空 | 更新しないパッケージ名(スペース区切り) |
+| `BCU_CONFIG` | `<STATE_DIR>/config` | パッケージ別の日数設定ファイル |
+| `BCU_STATE_DIR` | `~/Library/Application Support/bcu` | 履歴・レポートの保存先 |
 
-例: `BREW_COOLDOWN_DAYS=7 BREW_COOLDOWN_SKIP="node python@3.13" ./brew-cooldown-upgrade.sh --dry-run`
+例: `BCU_DAYS=7 BCU_SKIP="node python@3.13" ./bcu.sh --dry-run`
 
-launchd 実行時に環境変数を変えたい場合は `launchd/local.brew-cooldown-upgrade.plist` に書いてから `./setup.sh install` を再実行する。
+launchd 実行時に環境変数を変えたい場合は `launchd/local.bcu.plist` に書いてから `./setup.sh install` を再実行する。
 
 ### パッケージ別の日数
 
 特定のパッケージだけ別の日数にできる。
 
 ```sh
-./brew-cooldown-upgrade.sh config                # 現在の設定を表示 (既定日数・除外リスト・上書き)
-./brew-cooldown-upgrade.sh config set node 7     # node は7日待つ
-./brew-cooldown-upgrade.sh config unset node     # 上書きを削除 (既定日数に戻る)
+./bcu.sh config                # 現在の設定を表示 (既定日数・除外リスト・上書き)
+./bcu.sh config set node 7     # node は7日待つ
+./bcu.sh config unset node     # 上書きを削除 (既定日数に戻る)
 ```
 
 - 設定ファイルは `name=days` を1行ずつ書く形式で、直接編集してもよい。`#` 以降はコメント。次回実行から反映される
-- 未記載のパッケージは `BREW_COOLDOWN_DAYS` を使う。`0` も指定できる
+- 未記載のパッケージは `BCU_DAYS` を使う。`0` も指定できる
 - 値が非数字のパッケージは判定不能として更新しない
 - `config` は `brew` / `gh` を使わないので、未ログインでも実行できる
 - `set` / `unset` は一致する行を置き換える。その行のコメントは消える
@@ -78,22 +78,22 @@ launchd 実行時に環境変数を変えたい場合は `launchd/local.brew-coo
 ./setup.sh status       # 登録状態と、配置したコピーが古くないかを確認
 ./setup.sh uninstall    # 登録解除 + 配置したファイルを削除 (ログと履歴は残す)
 ./setup.sh uninstall --purge   # ログ・履歴・レポートも削除
-launchctl kickstart gui/$(id -u)/local.brew-cooldown-upgrade   # 今すぐ実行
+launchctl kickstart gui/$(id -u)/local.bcu   # 今すぐ実行
 ```
 
-- 配置先: `~/bin/brew-cooldown-upgrade.sh`、`~/bin/brew-cooldown-report.sh`、`~/Library/LaunchAgents/local.brew-cooldown-upgrade.plist`
+- 配置先: `~/bin/bcu.sh`、`~/bin/bcr.sh`、`~/Library/LaunchAgents/local.bcu.plist`
 - スクリプトを更新したら `./setup.sh install` を再実行して `~/bin` のコピーを置き換える
 - launchd 下でも `gh` の認証が使える必要がある(GUI ログイン中ならキーチェーン経由で動く)。初回実行後にログを確認する
-- ログ: `~/Library/Logs/brew-cooldown-upgrade.log`。追記のみでローテーションしない。必要なら `newsyslog` 等で回すか、時々切り詰める
+- ログ: `~/Library/Logs/bcu.log`。追記のみでローテーションしない。必要なら `newsyslog` 等で回すか、時々切り詰める
 
 ## 履歴とレポート
 
 実行のたびに(`--dry-run` を除く)、結果を `<STATE_DIR>/history.tsv` に追記する。削除は手動、または `./setup.sh uninstall --purge`。パッケージ名を含むので、ローカルにだけ置き公開しない前提。
 
 ```sh
-~/bin/brew-cooldown-report.sh          # 要約を表示
-~/bin/brew-cooldown-report.sh -n 30    # 実行履歴を30件表示 (既定10)
-NO_COLOR=1 ~/bin/brew-cooldown-report.sh   # 色なし (端末以外では自動で無色)
+~/bin/bcr.sh          # 要約を表示
+~/bin/bcr.sh -n 30    # 実行履歴を30件表示 (既定10)
+NO_COLOR=1 ~/bin/bcr.sh   # 色なし (端末以外では自動で無色)
 ```
 
 表示内容: 最終実行のサマリ、要対応(手動更新 / 失敗 / 判定不能)、更新待ち(あと何日)、実行履歴、最近の更新。
