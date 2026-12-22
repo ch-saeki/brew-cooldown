@@ -104,6 +104,35 @@ run "gh 未ログインは rc=2" 2 "not logged in" FAKE_GH_AUTH_RC=1
 run "BREW_COOLDOWN_DAYS が不正なら rc=2" 2 "must be a non-negative integer" BREW_COOLDOWN_DAYS=x
 run "BREW_COOLDOWN_DAYS=0 なら新しくても対象" 0 "upgrade --formula foo" FAKE_FORMULAE=foo BREW_COOLDOWN_DAYS=0
 
+# --- パッケージ別の日数上書き (config) ---
+CFG="$W/cfg"; rm -f "$CFG"
+printf '%s\tfoo 1.0\n' "$(iso $((2*DAY)))" > "$W/gh"   # 2日前
+run "config: 既定3日なら2日前は待機" 0 "waiting: formula foo" FAKE_FORMULAE=foo
+printf '# c\nfoo = 1  # 1日でよい\n' > "$CFG"
+run "config: foo=1 なら2日前で対象" 0 "upgrade --formula foo" FAKE_FORMULAE=foo BREW_COOLDOWN_CONFIG="$CFG"
+printf 'bar=1\n' > "$CFG"
+run "config: 他パッケージの設定は影響しない" 0 "waiting: formula foo" FAKE_FORMULAE=foo BREW_COOLDOWN_CONFIG="$CFG"
+printf 'foo=10\n' > "$CFG"
+run "config: foo=10 なら DAYS=0 でも待機" 0 "waiting: formula foo" FAKE_FORMULAE=foo BREW_COOLDOWN_DAYS=0 BREW_COOLDOWN_CONFIG="$CFG"
+printf 'foo=x\n' > "$CFG"
+run "config: 不正な値は更新しない (fail closed)" 0 "bad-config-days;!upgrade --formula" FAKE_FORMULAE=foo BREW_COOLDOWN_CONFIG="$CFG"
+
+# config サブコマンド
+rm -f "$CFG"; cfg() { BREW_COOLDOWN_CONFIG="$CFG" /bin/bash "$SCRIPT" config "$@"; }
+chk() { # <説明> <条件が真なら成功するコマンド...>
+  local d=$1; shift
+  if "$@"; then pass=$((pass+1)); echo "ok   - $d"; else fail=$((fail+1)); echo "FAIL - $d"; cat "$CFG" 2>/dev/null; fi
+}
+cfg set foo 7 >/dev/null; cfg set bar 0 >/dev/null; cfg set foo 10 >/dev/null
+chk "config set: 追加・同名は置換" test "$(sort "$CFG" | tr '\n' ' ')" = "bar=0 foo=10 "
+printf '# keep me\n' >> "$CFG"; cfg unset bar >/dev/null
+chk "config unset: 削除してコメントは残す" test "$(tr '\n' ' ' < "$CFG")" = "foo=10 # keep me "
+out=$(BREW_COOLDOWN_DAYS=5 BREW_COOLDOWN_SKIP="a b" BREW_COOLDOWN_CONFIG="$CFG" /bin/bash "$SCRIPT" config)
+chk "config list: 既定・除外・上書きを表示" sh -c 'printf "%s" "$1" | grep -q "default: 5 day" && printf "%s" "$1" | grep -q "skip:    a b" && printf "%s" "$1" | grep -q "foo=10"' _ "$out"
+cfg set foo x >/dev/null 2>&1; r1=$?; cfg set 'a b' 1 >/dev/null 2>&1; r2=$?; cfg bogus >/dev/null 2>&1; r3=$?
+chk "config: 不正な入力は rc=2" test "$r1$r2$r3" = "222"
+chk "config: 不正な入力で設定ファイルは変わらない" test "$(tr '\n' ' ' < "$CFG")" = "foo=10 # keep me "
+
 # --- 履歴とコンソールレポート ---
 H="$W/state/history.tsv"; REPORT="$ROOT/brew-cooldown-report.sh"
 rm -rf "$W/state"; printf '%s\tfoo 1.0\n' "$old" > "$W/gh"

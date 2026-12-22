@@ -33,7 +33,23 @@
 |---|---|---|
 | `BREW_COOLDOWN_DAYS` | `3` | レシピの最小経過日数 |
 | `BREW_COOLDOWN_SKIP` | 空 | 更新しないパッケージ名(スペース区切り) |
+| `BREW_COOLDOWN_CONFIG` | `<STATE_DIR>/config` | パッケージ別の日数設定ファイル |
 | `BREW_COOLDOWN_STATE_DIR` | `~/Library/Application Support/brew-cooldown` | 履歴とレポートの保存先 |
+
+### パッケージ別の日数
+
+特定のパッケージだけ `BREW_COOLDOWN_DAYS` と別の日数にできる。設定ファイル(既定 `~/Library/Application Support/brew-cooldown/config`)に `name=days` を1行ずつ書く。`#` 以降はコメント。次回実行から反映される。
+
+```sh
+./brew-cooldown-upgrade.sh config                # 現在の設定を表示 (既定日数・除外リスト・上書き)
+./brew-cooldown-upgrade.sh config set node 7     # 追加 / 更新
+./brew-cooldown-upgrade.sh config unset node     # 削除 (既定日数に戻る)
+```
+
+- 未記載のパッケージは `BREW_COOLDOWN_DAYS` を使う。`0` も指定できる
+- 値が非数字なら、そのパッケージは判定不能として更新しない
+- `config` は `brew` / `gh` を使わないので、未ログインでも実行できる
+- `set` / `unset` は、名前が一致する行を置き換える。その行のコメントは消える
 
 必要なもの: macOS、Homebrew、`gh`(ログイン済み: `gh auth login`)、標準の bash 3.2。
 出力は標準出力。macOS通知は更新があった場合のみ。終了コード: 0 正常、1 upgrade失敗あり、2 事前チェックエラー。
