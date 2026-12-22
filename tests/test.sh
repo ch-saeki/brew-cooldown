@@ -44,7 +44,7 @@ echo "notify" >> "$FAKE_LOG"
 FAKE
 chmod +x "$W/bin"/*
 
-iso() { date -u -v-"$1"S +%Y-%m-%dT%H:%M:%SZ; }   # N秒前のUTC日時 (BSD date)
+iso() { date -u -v-"$1"S +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "$1 seconds ago" +%Y-%m-%dT%H:%M:%SZ; }   # N秒前のUTC日時
 DAY=86400
 
 # run <説明> <期待rc> <期待ログに含む語(; 区切り可、"!語"は含まない)> -- 環境変数... -- 引数...

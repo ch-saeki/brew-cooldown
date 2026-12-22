@@ -20,7 +20,7 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
 else B=""; D=""; G=""; Y=""; R=""; C=""; Z=""; fi
 
 nz() { if [ "$1" = "-" ]; then echo ""; else echo "$1"; fi; }
-dt() { date -r "$1" '+%Y-%m-%d %H:%M'; }
+dt() { date -r "$1" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$1" '+%Y-%m-%d %H:%M'; }
 TAB=$'\t'
 
 last_line=$(awk -F'\t' '$1=="R"{l=$0} END{print l}' "$HISTORY")
