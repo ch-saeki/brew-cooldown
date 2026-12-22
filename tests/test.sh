@@ -128,7 +128,7 @@ chk "config set: 追加・同名は置換" test "$(sort "$CFG" | tr '\n' ' ')" =
 printf '# keep me\n' >> "$CFG"; cfg unset bar >/dev/null
 chk "config unset: 削除してコメントは残す" test "$(tr '\n' ' ' < "$CFG")" = "foo=10 # keep me "
 out=$(BREW_COOLDOWN_DAYS=5 BREW_COOLDOWN_SKIP="a b" BREW_COOLDOWN_CONFIG="$CFG" /bin/bash "$SCRIPT" config)
-chk "config list: 既定・除外・上書きを表示" sh -c 'printf "%s" "$1" | grep -q "default: 5 day" && printf "%s" "$1" | grep -q "skip:    a b" && printf "%s" "$1" | grep -q "foo=10"' _ "$out"
+chk "config list: 既定・除外・上書きを表示" test "$(printf '%s\n' "$out" | grep -c -e 'default: 5 day' -e 'skip:    a b' -e 'foo=10')" = 3
 cfg set foo x >/dev/null 2>&1; r1=$?; cfg set 'a b' 1 >/dev/null 2>&1; r2=$?; cfg bogus >/dev/null 2>&1; r3=$?
 chk "config: 不正な入力は rc=2" test "$r1$r2$r3" = "222"
 chk "config: 不正な入力で設定ファイルは変わらない" test "$(tr '\n' ' ' < "$CFG")" = "foo=10 # keep me "
