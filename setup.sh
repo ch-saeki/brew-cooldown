@@ -18,6 +18,7 @@ unload() { if loaded; then launchctl bootout "$DOMAIN/$LABEL"; fi; }
 case "${1:-}" in
   install)
     command -v gh >/dev/null 2>&1 || { echo "error: gh not found (brew install gh)" >&2; exit 2; }
+    PATH="$HOME/.local/bin:$PATH"
     gh auth token >/dev/null 2>&1 || { echo "error: gh is not logged in (run: gh auth login)" >&2; exit 2; }
     mkdir -p "$HOME/bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
     install -m 755 "$SRC_DIR/brew-cooldown-upgrade.sh" "$BIN"
